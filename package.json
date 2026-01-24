@@ -1,0 +1,14 @@
+{
+  "name": "100xsolutions",
+  "version": "1.0.0",
+  "description": "100xSolutions - Reality-Based Decision Making Tools",
+  "main": "index.js",
+  "scripts": {
+    "start": "node index.js"
+  },
+  "dependencies": {},
+  "devDependencies": {},
+  "engines": {
+    "node": ">=18.0.0"
+  }
+}
