@@ -23,6 +23,9 @@ document.addEventListener('DOMContentLoaded', function() {
     }
 });
 
+// Chatbot state
+let chatbotOpen = false;
+
 function openChatbot() {
     document.getElementById('chatbotPopup').classList.add('active');
     document.getElementById('chatbotToggle').style.display = 'none';

@@ -119,7 +119,7 @@ const tools = [
   }
 ];
 
-export default function handler(req, res) {
+module.exports = function handler(req, res) {
   const { category, search } = req.query;
 
   try {
@@ -156,4 +156,4 @@ export default function handler(req, res) {
       error: 'Failed to fetch tools'
     });
   }
-}
+};

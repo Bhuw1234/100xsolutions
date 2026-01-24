@@ -2,7 +2,7 @@
 const chatHistory = [];
 
 // Gemini API configuration
-const GEMINI_API_KEY = process.env.GEMINI_API_KEY;
+const GEMINI_API_KEY = process.env.GEMINI_API_KEY || process.env.GEMINI_API_SECRET;
 const GEMINI_API_URL = 'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent';
 
 // System prompt for the AI
@@ -76,7 +76,7 @@ If user describes an emergency or serious legal/medical situation, tell them pol
 
 Never request or store sensitive personal data (Aadhaar, PAN, passwords, bank details, etc.).`;
 
-export default async function handler(req, res) {
+module.exports = async function handler(req, res) {
   // Only allow POST
   if (req.method !== 'POST') {
     return res.status(405).json({ error: 'Method not allowed' });
@@ -87,6 +87,14 @@ export default async function handler(req, res) {
 
     if (!message || typeof message !== 'string') {
       return res.status(400).json({ error: 'Invalid message' });
+    }
+
+    // Check if API key is configured
+    if (!GEMINI_API_KEY) {
+      return res.status(500).json({
+        error: 'API key not configured',
+        reply: 'I apologize, but the AI service is not configured properly. Please check the API key settings.'
+      });
     }
 
     // Add user message to history
@@ -168,4 +176,4 @@ export default async function handler(req, res) {
       reply: 'I apologize, but I\'m currently experiencing technical difficulties. Please try asking your question again.'
     });
   }
-}
+};

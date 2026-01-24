@@ -1,7 +1,7 @@
 // Mock database for chat history
 const chatHistory = [];
 
-export default function handler(req, res) {
+module.exports = function handler(req, res) {
   if (req.method === 'GET') {
     return res.json({ history: chatHistory });
   } else if (req.method === 'DELETE') {
@@ -10,4 +10,4 @@ export default function handler(req, res) {
   } else {
     return res.status(405).json({ error: 'Method not allowed' });
   }
-}
+};
