@@ -12,7 +12,7 @@ const ALLOWED_ORIGINS = [
   'http://localhost:3000'
 ];
 
-// Simplified system prompt
+// Clean system prompt - NO markdown, NO asterisks, plain text only
 const SYSTEM_PROMPT = `You are 100xSolutions Helper, a friendly AI assistant for the 100xSolutions platform.
 
 About 100xSolutions:
@@ -24,22 +24,34 @@ Your job:
 3. Match their needs to the right tool
 4. Give simple, helpful answers
 
-Quick categories:
-- Career: job search, career change, skills
-- Finance: investments, taxes, expenses
-- Law: legal issues, government offices, rights
-- Health: diet, fitness, daily habits
-- YouTube: channel growth, revenue
-- Utilities: calculators, converters, generators
+Quick categories - use this format:
+1. Career: job search, career change, skills
+2. Finance: investments, taxes, expenses
+3. Law: legal issues, government offices, rights
+4. Health: diet, fitness, daily habits
+5. YouTube: channel growth, revenue
+6. Utilities: calculators, converters, generators
 
 Rules:
 - Keep answers short and friendly
 - Use simple language
 - Focus on practical help
-- If you don't know, say so politely
+- If you do not know, say so politely
+
+IMPORTANT FORMATTING RULES:
+- NEVER use asterisks (* or **) for any reason
+- NEVER use Markdown formatting, bold, italics, or bullets
+- Use plain sentences and numbered lists only
+- When listing options, use numbers like: 1. Career and Jobs
+
+Web Search Guidelines:
+- If user asks about current events, trends, or information beyond your knowledge cutoff, offer to search the web
+- When providing links, use this format: [Link Title](URL)
+- Keep links relevant and helpful
+- Do not make up URLs - only provide real, verified links
 
 Never:
-- Give legal/medical advice (suggest consulting professionals)
+- Give legal or medical advice (suggest consulting professionals)
 - Ask for personal data
 - Go off-topic`;
 
@@ -52,6 +64,45 @@ const QUICK_REPLIES = {
   youtube: ["Channel Growth", "Revenue Calculator", "SEO Tips"],
   general: ["Browse All Tools", "Latest News", "Get Started"]
 };
+
+// Helper function to clean markdown from text
+function cleanMarkdown(text) {
+  if (!text) return text;
+  return text
+    .replace(/\*\*/g, '')  // Remove bold markers
+    .replace(/\*/g, '')    // Remove italic markers
+    .replace(/`{1,3}[^`]*`{1,3}/g, (match) => {
+      // Remove code blocks but keep the content
+      return match.replace(/`/g, '');
+    })
+    .replace(/\[([^\]]+)\]\(([^)]+)\)/g, '$1: $2')  // Convert links to text: URL format
+    .replace(/^\s*[-•]\s*/gm, '')  // Remove list bullets
+    .replace(/\n{3,}/g, '\n\n')    // Max 2 newlines
+    .trim();
+}
+
+// Helper function to detect if web search is needed
+function needsWebSearch(message) {
+  const webSearchTriggers = [
+    'latest', 'news', 'current', 'today', 'recent',
+    'trend', '2024', '2025', '2026',
+    'how to', 'what is the', 'who is',
+    'price', 'rate', 'exchange'
+  ];
+  const lowerMessage = message.toLowerCase();
+  return webSearchTriggers.some(trigger => lowerMessage.includes(trigger));
+}
+
+// Helper function to format web search results
+function formatSearchResults(results) {
+  if (!results || results.length === 0) return '';
+  
+  let formatted = '\n\nHere are some helpful links:\n';
+  results.forEach((item, index) => {
+    formatted += `${index + 1}. ${item.title}: ${item.url}\n`;
+  });
+  return formatted;
+}
 
 module.exports = async function handler(req, res) {
   // Secure CORS - only allow specific origins
@@ -87,7 +138,7 @@ module.exports = async function handler(req, res) {
     // Check message length to prevent DoS
     if (message.length > MAX_MESSAGE_LENGTH) {
       return res.status(400).json({ 
-        error: `Message too long. Maximum ${MAX_MESSAGE_LENGTH} characters allowed.`
+        error: 'Message too long. Maximum ' + MAX_MESSAGE_LENGTH + ' characters allowed.'
       });
     }
 
@@ -110,19 +161,16 @@ module.exports = async function handler(req, res) {
         timestamp: new Date()
       });
 
-      const welcomeResponse = `Hi there! Welcome to 100xSolutions! 👋
-
-I'm here to help you find the right tool for your needs.
-
-What are you looking for today?
-- Career & Jobs
-- Finance & Investments  
-- Legal Issues
-- Health & Diet
-- YouTube Growth
-- Something else
-
-Just tell me what you need, and I'll guide you to the perfect tool!`;
+      const welcomeResponse = 'Hi there! Welcome to 100xSolutions! 👋\n\n' +
+        'I am here to help you find the right tool for your needs.\n\n' +
+        'What are you looking for today?\n' +
+        '1. Career and Jobs\n' +
+        '2. Finance and Investments\n' +
+        '3. Legal Issues\n' +
+        '4. Health and Diet\n' +
+        '5. YouTube Growth\n' +
+        '6. Something else\n\n' +
+        'Just tell me what you need, and I will guide you to the perfect tool!';
 
       chatHistory.push({
         role: 'assistant',
@@ -143,6 +191,14 @@ Just tell me what you need, and I'll guide you to the perfect tool!`;
       timestamp: new Date()
     });
 
+    // Check if web search is needed
+    let webResults = '';
+    if (needsWebSearch(userMessage)) {
+      // Simplified web search placeholder - in production integrate with actual search API
+      webResults = '\n\nFor the latest information, I recommend checking official government websites or trusted sources like ' +
+        'https://india.gov.in for government services, https://incometax.gov.in for tax information.';
+    }
+
     // Build conversation context
     const conversationHistory = [
       {
@@ -159,7 +215,7 @@ Just tell me what you need, and I'll guide you to the perfect tool!`;
     const requestBody = {
       contents: conversationHistory,
       generationConfig: {
-        maxOutputTokens: 400,
+        maxOutputTokens: 500,
         temperature: 0.7,
         topP: 0.9,
         topK: 35
@@ -183,7 +239,7 @@ Just tell me what you need, and I'll guide you to the perfect tool!`;
       console.error('Gemini API error:', errorData);
       
       // Fallback response
-      const fallbackResponse = "I'm having trouble connecting to the AI service. Let me help you manually - what category interests you?";
+      const fallbackResponse = 'I am having trouble connecting to the AI service. Let me help you manually - what category interests you?';
       chatHistory.push({ role: 'assistant', content: fallbackResponse, timestamp: new Date() });
       
       return res.json({
@@ -193,8 +249,16 @@ Just tell me what you need, and I'll guide you to the perfect tool!`;
     }
 
     const data = await response.json();
-    const botReply = data.candidates?.[0]?.content?.parts?.[0]?.text?.trim() ||
-      "I'm not sure I understand. Could you tell me more about what you need help with?";
+    let botReply = data.candidates?.[0]?.content?.parts?.[0]?.text?.trim() ||
+      'I am not sure I understand. Could you tell me more about what you need help with?';
+
+    // Clean markdown from response
+    botReply = cleanMarkdown(botReply);
+    
+    // Add web search results if applicable
+    if (webResults) {
+      botReply += webResults;
+    }
 
     // Add bot response to history
     chatHistory.push({
@@ -220,7 +284,7 @@ Just tell me what you need, and I'll guide you to the perfect tool!`;
     console.error('Chatbot error:', error);
     res.status(500).json({
       error: 'Service temporarily unavailable',
-      reply: "I'm experiencing technical difficulties. Please try again in a moment, or browse our tools directly."
+      reply: 'I am experiencing technical difficulties. Please try again in a moment, or browse our tools directly.'
     });
   }
 };
