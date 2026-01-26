@@ -51,7 +51,7 @@ function sendMessage() {
         showTypingIndicator();
         
         // Send to backend
-        fetch('/api/chat/chat', {
+        fetch('/api/chat', {
             method: 'POST',
             headers: {
                 'Content-Type': 'application/json',
