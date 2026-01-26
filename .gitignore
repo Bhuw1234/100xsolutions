@@ -1,2 +1,6 @@
 .vercel
 .env*.local
+backend/.env
+*.log
+.DS_Store
+node_modules/

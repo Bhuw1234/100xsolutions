@@ -6,11 +6,35 @@ const router = express.Router();
 // Mock user database (in production, use MongoDB)
 const users = [];
 
-// Generate JWT token
+// Generate JWT token with shorter expiry
 const generateToken = (userId) => {
-  return jwt.sign({ userId }, process.env.JWT_SECRET || 'your_jwt_secret', {
-    expiresIn: '7d'
+  return jwt.sign({ userId }, process.env.JWT_SECRET, {
+    expiresIn: '24h' // Reduced from 7 days for security
   });
+};
+
+// Password strength validation
+const validatePassword = (password) => {
+  const minLength = 12;
+  const hasUpperCase = /[A-Z]/.test(password);
+  const hasLowerCase = /[a-z]/.test(password);
+  const hasNumbers = /\d/.test(password);
+  const hasSpecialChar = /[@$!%*?&]/.test(password);
+  
+  if (password.length < minLength) {
+    return { valid: false, error: `Password must be at least ${minLength} characters` };
+  }
+  if (!hasUpperCase || !hasLowerCase) {
+    return { valid: false, error: 'Password must contain both uppercase and lowercase letters' };
+  }
+  if (!hasNumbers) {
+    return { valid: false, error: 'Password must contain at least one number' };
+  }
+  if (!hasSpecialChar) {
+    return { valid: false, error: 'Password must contain at least one special character (@$!%*?&)' };
+  }
+  
+  return { valid: true };
 };
 
 // Register endpoint
@@ -23,8 +47,10 @@ router.post('/register', async (req, res) => {
       return res.status(400).json({ error: 'Please provide all required fields' });
     }
 
-    if (password.length < 6) {
-      return res.status(400).json({ error: 'Password must be at least 6 characters' });
+    // Validate password strength
+    const passwordValidation = validatePassword(password);
+    if (!passwordValidation.valid) {
+      return res.status(400).json({ error: passwordValidation.error });
     }
 
     // Check if user already exists
@@ -114,7 +140,7 @@ router.get('/profile', (req, res) => {
       return res.status(401).json({ error: 'Access token required' });
     }
 
-    const decoded = jwt.verify(token, process.env.JWT_SECRET || 'your_jwt_secret');
+    const decoded = jwt.verify(token, process.env.JWT_SECRET);
     const user = users.find(u => u.id === decoded.userId);
 
     if (!user) {
@@ -131,7 +157,7 @@ router.get('/profile', (req, res) => {
     });
   } catch (error) {
     console.error('Profile error:', error);
-    res.status(401).json({ error: 'Invalid token' });
+    res.status(401).json({ error: 'Invalid or expired token' });
   }
 });
 
@@ -144,7 +170,7 @@ router.put('/profile', (req, res) => {
       return res.status(401).json({ error: 'Access token required' });
     }
 
-    const decoded = jwt.verify(token, process.env.JWT_SECRET || 'your_jwt_secret');
+    const decoded = jwt.verify(token, process.env.JWT_SECRET);
     const user = users.find(u => u.id === decoded.userId);
 
     if (!user) {

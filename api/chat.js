@@ -1,9 +1,16 @@
 // Chat history storage (in-memory)
 const chatHistory = [];
 
-// Gemini API configuration
-const GEMINI_API_KEY = process.env.GEMINI_API_KEY || 'AIzaSyBg7SI5qp0fs69I8EpmTJNpSyFNFgpL_Vc';
+// Gemini API configuration - API key MUST be set in environment
+const GEMINI_API_KEY = process.env.GEMINI_API_KEY;
 const GEMINI_API_URL = 'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent';
+
+// Allowed origins for CORS (restrict for security)
+const ALLOWED_ORIGINS = [
+  'https://100xsolutions.live',
+  'https://100xsolutions.vercel.app',
+  'http://localhost:3000'
+];
 
 // Simplified system prompt
 const SYSTEM_PROMPT = `You are 100xSolutions Helper, a friendly AI assistant for the 100xSolutions platform.
@@ -47,11 +54,15 @@ const QUICK_REPLIES = {
 };
 
 module.exports = async function handler(req, res) {
-  // Set CORS headers
-  res.setHeader('Access-Control-Allow-Credentials', true);
-  res.setHeader('Access-Control-Allow-Origin', '*');
-  res.setHeader('Access-Control-Allow-Methods', 'GET,OPTIONS,PATCH,DELETE,POST,PUT');
-  res.setHeader('Access-Control-Allow-Headers', 'X-CSRF-Token, X-Requested-With, Accept, Accept-Version, Content-Length, Content-MD5, Content-Type, Date, X-Api-Version');
+  // Secure CORS - only allow specific origins
+  const origin = req.headers.origin || '';
+  if (ALLOWED_ORIGINS.includes(origin)) {
+    res.setHeader('Access-Control-Allow-Origin', origin);
+    res.setHeader('Access-Control-Allow-Credentials', 'true');
+  }
+  
+  res.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS');
+  res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
 
   if (req.method === 'OPTIONS') {
     return res.status(200).end();
@@ -65,10 +76,18 @@ module.exports = async function handler(req, res) {
     const { message, isNewConversation } = req.body || {};
 
     // Validate input
+    const MAX_MESSAGE_LENGTH = 1000;
     if (!message || typeof message !== 'string' || message.trim().length === 0) {
       return res.status(400).json({ 
         error: 'Please enter a message',
         reply: 'Hi! How can I help you today? Type your question or choose a category below.'
+      });
+    }
+
+    // Check message length to prevent DoS
+    if (message.length > MAX_MESSAGE_LENGTH) {
+      return res.status(400).json({ 
+        error: `Message too long. Maximum ${MAX_MESSAGE_LENGTH} characters allowed.`
       });
     }
 

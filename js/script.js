@@ -76,11 +76,18 @@ function addMessage(text, sender) {
     const messageDiv = document.createElement('div');
     messageDiv.className = `message ${sender}-message`;
     
-    const icon = sender === 'bot' ? 
+    // Create icon element safely
+    const iconSpan = document.createElement('span');
+    iconSpan.innerHTML = sender === 'bot' ? 
         '<i class="fas fa-robot me-2"></i>' : 
         '<i class="fas fa-user me-2"></i>';
+    messageDiv.appendChild(iconSpan);
     
-    messageDiv.innerHTML = `${icon}${text}`;
+    // Create text element and use textContent to prevent XSS
+    const textSpan = document.createElement('span');
+    textSpan.textContent = text;
+    messageDiv.appendChild(textSpan);
+    
     messagesContainer.appendChild(messageDiv);
     
     // Scroll to bottom
