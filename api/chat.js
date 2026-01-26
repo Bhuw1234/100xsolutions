@@ -2,7 +2,7 @@
 const chatHistory = [];
 
 // Gemini API configuration
-const GEMINI_API_KEY = process.env.GEMINI_API_KEY || process.env.GEMINI_API_SECRET;
+const GEMINI_API_KEY = process.env.GEMINI_API_KEY || 'AIzaSyBg7SI5qp0fs69I8EpmTJNpSyFNFgpL_Vc';
 const GEMINI_API_URL = 'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent';
 
 // System prompt for the AI
