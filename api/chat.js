@@ -1,5 +1,6 @@
-// Chat history storage (in-memory)
+// Chat history storage (in-memory) with size limit
 const chatHistory = [];
+const MAX_HISTORY_SIZE = 20;
 
 // Gemini API configuration - API key MUST be set in environment
 const GEMINI_API_KEY = process.env.GEMINI_API_KEY;
@@ -9,7 +10,8 @@ const GEMINI_API_URL = 'https://generativelanguage.googleapis.com/v1beta/models/
 const ALLOWED_ORIGINS = [
   'https://100xsolutions.live',
   'https://100xsolutions.vercel.app',
-  'http://localhost:3000'
+  'http://localhost:3000',
+  'http://localhost:5000'
 ];
 
 // Clean system prompt - NO markdown, NO asterisks, plain text only
@@ -54,6 +56,66 @@ Never:
 - Give legal or medical advice (suggest consulting professionals)
 - Ask for personal data
 - Go off-topic`;
+
+// Rate limiting configuration
+const rateLimitWindow = 15 * 60 * 1000; // 15 minutes
+const maxRequestsPerWindow = 20;
+const requestTimestamps = [];
+
+// Security: Sanitize input to prevent XSS
+function sanitizeInput(text) {
+  if (!text || typeof text !== 'string') return '';
+  
+  return text
+    .replace(/[<>]/g, '') // Remove angle brackets
+    .replace(/javascript:/gi, '') // Remove javascript: protocol
+    .replace(/on\w+=/gi, '') // Remove event handlers
+    .trim();
+}
+
+// Security: Check rate limit
+function checkRateLimit(ip) {
+  const now = Date.now();
+  // Clean old requests
+  while (requestTimestamps.length > 0 && 
+         requestTimestamps[0] < now - rateLimitWindow) {
+    requestTimestamps.shift();
+  }
+  
+  if (requestTimestamps.length >= maxRequestsPerWindow) {
+    return false;
+  }
+  
+  requestTimestamps.push(now);
+  return true;
+}
+
+// Security: Validate message content
+function isValidMessage(message) {
+  if (!message || typeof message !== 'string') return false;
+  
+  const trimmed = message.trim();
+  
+  // Check minimum length
+  if (trimmed.length < 1) return false;
+  
+  // Check maximum length to prevent DoS
+  if (trimmed.length > 1000) return false;
+  
+  // Check for suspicious patterns
+  const suspiciousPatterns = [
+    /<script/i,
+    /javascript:/i,
+    /on\w+=/i,
+    /eval\(/i,
+    /document\.cookie/i,
+    /fetch\(/i,
+    /XMLHttpRequest/i,
+    /\.\.\/.*\.\./  // Path traversal attempts
+  ];
+  
+  return !suspiciousPatterns.some(pattern => pattern.test(trimmed));
+}
 
 // Quick reply suggestions for common queries
 const QUICK_REPLIES = {
@@ -105,6 +167,15 @@ function formatSearchResults(results) {
 }
 
 module.exports = async function handler(req, res) {
+  // Security headers
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('X-Frame-Options', 'DENY');
+  res.setHeader('X-XSS-Protection', '1; mode=block');
+  res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+  res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
+  res.setHeader('Pragma', 'no-cache');
+  res.setHeader('Expires', '0');
+
   // Secure CORS - only allow specific origins
   const origin = req.headers.origin || '';
   if (ALLOWED_ORIGINS.includes(origin)) {
@@ -123,42 +194,69 @@ module.exports = async function handler(req, res) {
     return res.status(405).json({ error: 'Method not allowed' });
   }
 
+  // Rate limiting check
+  const clientIP = req.headers['x-forwarded-for'] || req.connection.remoteAddress || 'unknown';
+  if (!checkRateLimit(clientIP)) {
+    return res.status(429).json({
+      error: 'Too many requests',
+      reply: 'You have sent too many messages. Please wait a moment before trying again.'
+    });
+  }
+
   try {
     const { message, isNewConversation } = req.body || {};
 
-    // Validate input
+    // Validate input with sanitization
     const MAX_MESSAGE_LENGTH = 1000;
     if (!message || typeof message !== 'string' || message.trim().length === 0) {
       return res.status(400).json({ 
-        error: 'Please enter a message',
+        error: 'Invalid input',
         reply: 'Hi! How can I help you today? Type your question or choose a category below.'
       });
     }
 
+    // Sanitize input to prevent XSS
+    const sanitizedMessage = sanitizeInput(message);
+    
     // Check message length to prevent DoS
-    if (message.length > MAX_MESSAGE_LENGTH) {
+    if (sanitizedMessage.length > MAX_MESSAGE_LENGTH) {
       return res.status(400).json({ 
-        error: 'Message too long. Maximum ' + MAX_MESSAGE_LENGTH + ' characters allowed.'
+        error: 'Message too long',
+        reply: 'Your message is too long. Please try a shorter message.'
+      });
+    }
+
+    // Validate message content for suspicious patterns
+    if (!isValidMessage(sanitizedMessage)) {
+      return res.status(400).json({ 
+        error: 'Invalid content',
+        reply: 'Your message contains invalid characters. Please try again.'
       });
     }
 
     // Check API key
-    if (!GEMINI_API_KEY || GEMINI_API_KEY === 'YOUR_API_KEY_HERE') {
+    if (!GEMINI_API_KEY || GEMINI_API_KEY === 'YOUR_API_KEY_HERE' || GEMINI_API_KEY.length < 10) {
       return res.status(500).json({
-        error: 'API key not configured',
-        reply: 'Oops! The AI service needs configuration. Please check the API key settings.'
+        error: 'Service configuration error',
+        reply: 'Sorry, the AI service is temporarily unavailable.'
       });
     }
 
-    const userMessage = message.trim();
+    const userMessage = sanitizedMessage.trim();
 
     // Handle new conversation greeting
     if (isNewConversation || chatHistory.length === 0) {
       chatHistory.length = 0; // Clear old history
+      
+      // Enforce history size limit
+      if (chatHistory.length >= MAX_HISTORY_SIZE) {
+        chatHistory.splice(0, chatHistory.length - MAX_HISTORY_SIZE + 1);
+      }
+      
       chatHistory.push({
         role: 'user',
         content: 'Hello, I need help',
-        timestamp: new Date()
+        timestamp: new Date().toISOString()
       });
 
       const welcomeResponse = 'Hi there! Welcome to 100xSolutions! 👋\n\n' +
@@ -175,7 +273,7 @@ module.exports = async function handler(req, res) {
       chatHistory.push({
         role: 'assistant',
         content: welcomeResponse,
-        timestamp: new Date()
+        timestamp: new Date().toISOString()
       });
 
       return res.json({
@@ -184,62 +282,55 @@ module.exports = async function handler(req, res) {
       });
     }
 
-    // Add user message to history
+    // Add user message to history with timestamp
     chatHistory.push({
       role: 'user',
       content: userMessage,
-      timestamp: new Date()
+      timestamp: new Date().toISOString()
     });
+
+    // Enforce history size limit
+    if (chatHistory.length > MAX_HISTORY_SIZE) {
+      chatHistory.splice(0, chatHistory.length - MAX_HISTORY_SIZE);
+    }
 
     // Check if web search is needed
     let webResults = '';
     if (needsWebSearch(userMessage)) {
-      // Simplified web search placeholder - in production integrate with actual search API
-      webResults = '\n\nFor the latest information, I recommend checking official government websites or trusted sources like ' +
-        'https://india.gov.in for government services, https://incometax.gov.in for tax information.';
+      webResults = '\n\nFor the latest information, I recommend checking official government websites or trusted sources.';
     }
 
-    // Build conversation context
+    // Build conversation context (limited to last 6 messages for security)
     const conversationHistory = [
       {
         role: 'model',
         parts: [{ text: SYSTEM_PROMPT }]
       },
-      ...chatHistory.slice(-8).map(msg => ({
+      ...chatHistory.slice(-6).map(msg => ({
         role: msg.role === 'user' ? 'user' : 'model',
-        parts: [{ text: msg.content }]
+        parts: [{ text: msg.content.substring(0, 500) }] // Limit content length
       }))
     ];
 
-    // Gemini API request
-    const requestBody = {
-      contents: conversationHistory,
-      generationConfig: {
-        maxOutputTokens: 500,
-        temperature: 0.7,
-        topP: 0.9,
-        topK: 35
-      },
-      safetySettings: [
-        { category: "HARM_CATEGORY_HARASSMENT", threshold: "BLOCK_NONE" },
-        { category: "HARM_CATEGORY_HATE_SPEECH", threshold: "BLOCK_NONE" },
-        { category: "HARM_CATEGORY_SEXUALLY_EXPLICIT", threshold: "BLOCK_NONE" },
-        { category: "HARM_CATEGORY_DANGEROUS_CONTENT", threshold: "BLOCK_NONE" }
-      ]
-    };
+    // Gemini API request with timeout
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), 10000); // 10 second timeout
 
     const response = await fetch(`${GEMINI_API_URL}?key=${GEMINI_API_KEY}`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(requestBody)
+      body: JSON.stringify(requestBody),
+      signal: controller.signal
     });
 
+    clearTimeout(timeoutId);
+
     if (!response.ok) {
-      const errorData = await response.json().catch(() => ({}));
+      // Log error internally but don't expose details to user
+      console.error('Gemini API error:', response.status);
       
-      // Fallback response
       const fallbackResponse = 'I am having trouble connecting to the AI service. Let me help you manually - what category interests you?';
-      chatHistory.push({ role: 'assistant', content: fallbackResponse, timestamp: new Date() });
+      chatHistory.push({ role: 'assistant', content: fallbackResponse, timestamp: new Date().toISOString() });
       
       return res.json({
         reply: fallbackResponse,
@@ -254,6 +345,11 @@ module.exports = async function handler(req, res) {
     // Clean markdown from response
     botReply = cleanMarkdown(botReply);
     
+    // Limit response length
+    if (botReply.length > 2000) {
+      botReply = botReply.substring(0, 2000) + '...';
+    }
+    
     // Add web search results if applicable
     if (webResults) {
       botReply += webResults;
@@ -263,12 +359,12 @@ module.exports = async function handler(req, res) {
     chatHistory.push({
       role: 'assistant',
       content: botReply,
-      timestamp: new Date()
+      timestamp: new Date().toISOString()
     });
 
-    // Limit history size
-    if (chatHistory.length > 16) {
-      chatHistory.splice(0, chatHistory.length - 16);
+    // Enforce history size limit
+    if (chatHistory.length > MAX_HISTORY_SIZE) {
+      chatHistory.splice(0, chatHistory.length - MAX_HISTORY_SIZE);
     }
 
     // Generate suggestions based on message
@@ -280,6 +376,9 @@ module.exports = async function handler(req, res) {
     });
 
   } catch (error) {
+    // Log error internally
+    console.error('Chat API error:', error.message);
+    
     res.status(500).json({
       error: 'Service temporarily unavailable',
       reply: 'I am experiencing technical difficulties. Please try again in a moment, or browse our tools directly.'

@@ -11,7 +11,14 @@ require('dotenv').config();
 const app = express();
 const PORT = process.env.PORT || 5000;
 
-// Middleware
+// Security: Hide server information
+app.disable('x-powered-by');
+
+// Security: Request size limits
+app.use(express.json({ limit: '5kb' })); // Reduced from 10mb to 5kb for security
+app.use(express.urlencoded({ extended: true, limit: '5kb' }));
+
+// Security: Enhanced Helmet configuration
 app.use(helmet({
   contentSecurityPolicy: {
     directives: {
@@ -20,23 +27,45 @@ app.use(helmet({
       styleSrc: ["'self'", "'unsafe-inline'", "https://cdn.jsdelivr.net", "https://cdnjs.cloudflare.com"],
       imgSrc: ["'self'", "data:", "https:"],
       connectSrc: ["'self'", "https://generativelanguage.googleapis.com"],
-      frameSrc: ["'none'"]
+      frameSrc: ["'none'"],
+      baseUri: ["'self'"],
+      formAction: ["'self'"],
+      upgradeInsecureRequests: []
     }
   },
   frameguard: { action: 'deny' },
-  referrerPolicy: { policy: 'strict-origin-when-cross-origin' }
+  referrerPolicy: { policy: 'strict-origin-when-cross-origin' },
+  hidePoweredBy: true,
+  hsts: {
+    maxAge: 31536000,
+    includeSubDomains: true,
+    preload: true
+  }
 }));
+
 app.use(compression());
 
 // Strict CORS configuration
+const allowedOrigins = process.env.ALLOWED_ORIGINS?.split(',') || ['http://localhost:3000'];
 app.use(cors({
-  origin: process.env.ALLOWED_ORIGINS?.split(',') || ['http://localhost:3000'],
-  credentials: true
+  origin: function(origin, callback) {
+    // Allow requests with no origin (mobile apps, curl, etc.)
+    if (!origin) return callback(null, true);
+    if (allowedOrigins.includes(origin)) {
+      return callback(null, true);
+    }
+    return callback(new Error('Not allowed by CORS'));
+  },
+  credentials: true,
+  methods: ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS'],
+  allowedHeaders: ['Content-Type', 'Authorization']
 }));
 
-app.use(morgan('combined'));
-app.use(express.json({ limit: '10mb' }));
-app.use(express.urlencoded({ extended: true, limit: '10mb' }));
+// Security: morgan logging with simplified format for production
+app.use(morgan(process.env.NODE_ENV === 'production' ? 'tiny' : 'combined'));
+
+// Security: API versioning
+app.use('/api/v1/', apiLimiter); // Versioned API route
 
 // General API rate limiting
 const apiLimiter = rateLimit({
@@ -73,7 +102,12 @@ const chatbotRoutes = require('./routes/chatbot');
 const userRoutes = require('./routes/users');
 const toolRoutes = require('./routes/tools');
 
-// Use routes
+// Use routes with versioning
+app.use('/api/v1/chat', chatbotRoutes);
+app.use('/api/v1/users', userRoutes);
+app.use('/api/v1/tools', toolRoutes);
+
+// Legacy routes (redirect to v1)
 app.use('/api/chat', chatbotRoutes);
 app.use('/api/users', userRoutes);
 app.use('/api/tools', toolRoutes);
@@ -95,11 +129,32 @@ app.use('*', (req, res) => {
 
 // Global error handler
 app.use((err, req, res, next) => {
-  console.error(err.stack);
-  res.status(err.status || 500).json({
-    error: process.env.NODE_ENV === 'development' ? err.message : 'Something went wrong!',
-    stack: process.env.NODE_ENV === 'development' ? err.stack : {}
-  });
+  // Log error internally
+  console.error('Error:', err.message);
+  
+  // Security: Don't leak stack traces in production
+  const errorResponse = {
+    error: 'Something went wrong!'
+  };
+  
+  if (process.env.NODE_ENV === 'development') {
+    errorResponse.stack = err.stack;
+    errorResponse.message = err.message;
+  }
+  
+  // Security: Don't reveal sensitive information
+  res.status(err.status || 500).json(errorResponse);
+});
+
+// Security: Handle unhandled promise rejections
+process.on('unhandledRejection', (reason, promise) => {
+  console.error('Unhandled Rejection at:', promise, 'reason:', reason);
+});
+
+// Security: Handle uncaught exceptions
+process.on('uncaughtException', (error) => {
+  console.error('Uncaught Exception:', error);
+  process.exit(1);
 });
 
 // Start server
