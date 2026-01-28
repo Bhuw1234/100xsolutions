@@ -312,6 +312,23 @@ module.exports = async function handler(req, res) {
       }))
     ];
 
+    // Prepare the request body for Gemini API
+    const requestBody = {
+      contents: conversationHistory,
+      generationConfig: {
+        maxOutputTokens: 500,
+        temperature: 0.7,
+        topP: 0.95,
+        topK: 40
+      },
+      safetySettings: [
+        { category: "HARM_CATEGORY_HARASSMENT", threshold: "BLOCK_MEDIUM_AND_ABOVE" },
+        { category: "HARM_CATEGORY_HATE_SPEECH", threshold: "BLOCK_MEDIUM_AND_ABOVE" },
+        { category: "HARM_CATEGORY_SEXUALLY_EXPLICIT", threshold: "BLOCK_MEDIUM_AND_ABOVE" },
+        { category: "HARM_CATEGORY_DANGEROUS_CONTENT", threshold: "BLOCK_MEDIUM_AND_ABOVE" }
+      ]
+    };
+
     // Gemini API request with timeout
     const controller = new AbortController();
     const timeoutId = setTimeout(() => controller.abort(), 10000); // 10 second timeout
