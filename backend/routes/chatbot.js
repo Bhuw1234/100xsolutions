@@ -137,7 +137,6 @@ router.post('/chat', async (req, res) => {
 
     if (!response.ok) {
       const errorData = await response.json();
-      console.error('Gemini API error:', errorData);
       throw new Error('Gemini API request failed');
     }
 
@@ -161,7 +160,6 @@ router.post('/chat', async (req, res) => {
 
     res.json({ reply: botReply });
   } catch (error) {
-    console.error('Chatbot error:', error);
     res.status(500).json({ 
       error: 'Sorry, I encountered an error. Please try again.',
       reply: 'I apologize, but I\'m currently experiencing technical difficulties. Please try asking your question again.'

@@ -86,7 +86,6 @@ router.post('/register', async (req, res) => {
       }
     });
   } catch (error) {
-    console.error('Registration error:', error);
     res.status(500).json({ error: 'Registration failed' });
   }
 });
@@ -126,7 +125,6 @@ router.post('/login', async (req, res) => {
       }
     });
   } catch (error) {
-    console.error('Login error:', error);
     res.status(500).json({ error: 'Login failed' });
   }
 });
@@ -156,7 +154,6 @@ router.get('/profile', (req, res) => {
       }
     });
   } catch (error) {
-    console.error('Profile error:', error);
     res.status(401).json({ error: 'Invalid or expired token' });
   }
 });
@@ -192,7 +189,6 @@ router.put('/profile', (req, res) => {
       }
     });
   } catch (error) {
-    console.error('Profile update error:', error);
     res.status(500).json({ error: 'Profile update failed' });
   }
 });

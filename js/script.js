@@ -5,6 +5,7 @@ document.addEventListener('DOMContentLoaded', function() {
     const closeBtn = document.querySelector('[data-action="close-chatbot"]');
     const sendBtn = document.querySelector('[data-action="send-chat"]');
     const chatInput = document.getElementById('chatInput');
+    const voiceBtn = document.getElementById('voiceBtn');
 
     if (chatbotToggle) {
         chatbotToggle.addEventListener('click', openChatbot);
@@ -21,6 +22,13 @@ document.addEventListener('DOMContentLoaded', function() {
     if (chatInput) {
         chatInput.addEventListener('keypress', handleChatKeyPress);
     }
+
+    if (voiceBtn) {
+        voiceBtn.addEventListener('click', toggleVoiceRecognition);
+    }
+
+    // Initialize voice recognition
+    initializeVoiceRecognition();
 });
 
 // Chatbot state
@@ -66,7 +74,6 @@ function sendMessage() {
         .catch(error => {
             removeTypingIndicator();
             addMessage('Sorry, I encountered an error. Please try again.', 'bot');
-            console.error('Error:', error);
         });
     }
 }
@@ -115,6 +122,208 @@ function handleChatKeyPress(event) {
     if (event.key === 'Enter') {
         sendMessage();
     }
+}
+
+// ==================== Voice Recognition ====================
+
+let recognition = null;
+let isListening = false;
+
+function initializeVoiceRecognition() {
+    // Check for browser support
+    if ('webkitSpeechRecognition' in window) {
+        recognition = new webkitSpeechRecognition();
+    } else if ('SpeechRecognition' in window) {
+        recognition = new SpeechRecognition();
+    } else {
+        console.log('Speech recognition not supported in this browser');
+        const voiceBtn = document.getElementById('voiceBtn');
+        if (voiceBtn) {
+            voiceBtn.style.display = 'none';
+        }
+        return;
+    }
+
+    // Configure recognition
+    recognition.continuous = false;
+    recognition.interimResults = true;
+    recognition.lang = 'en-US';
+
+    // Handle recognition results
+    recognition.onresult = function(event) {
+        const transcript = event.results[event.results.length - 1][0].transcript;
+        const input = document.getElementById('chatInput');
+        
+        if (event.results[event.results.length - 1].isFinal) {
+            input.value = transcript;
+            sendMessage();
+        } else {
+            input.value = transcript;
+        }
+    };
+
+    // Handle errors
+    recognition.onerror = function(event) {
+        console.error('Speech recognition error:', event.error);
+        stopListening();
+        
+        if (event.error === 'no-speech') {
+            showNotification('No speech detected. Please try again.', 'warning');
+        } else if (event.error === 'not-allowed') {
+            showNotification('Microphone access denied. Please allow microphone access.', 'danger');
+        } else {
+            showNotification('Voice recognition error: ' + event.error, 'danger');
+        }
+    };
+
+    // Handle end of recognition
+    recognition.onend = function() {
+        if (isListening) {
+            stopListening();
+        }
+    };
+}
+
+function toggleVoiceRecognition() {
+    if (!recognition) {
+        showNotification('Voice recognition is not supported in your browser', 'warning');
+        return;
+    }
+
+    if (isListening) {
+        recognition.stop();
+        stopListening();
+    } else {
+        startListening();
+    }
+}
+
+function startListening() {
+    try {
+        recognition.start();
+        isListening = true;
+        updateVoiceButton(true);
+    } catch (error) {
+        console.error('Failed to start recognition:', error);
+    }
+}
+
+function stopListening() {
+    if (recognition && isListening) {
+        recognition.stop();
+    }
+    isListening = false;
+    updateVoiceButton(false);
+}
+
+function updateVoiceButton(listening) {
+    const voiceBtn = document.getElementById('voiceBtn');
+    if (voiceBtn) {
+        const icon = voiceBtn.querySelector('i');
+        if (listening) {
+            voiceBtn.classList.add('listening');
+            icon.className = 'fas fa-microphone-slash';
+            voiceBtn.title = 'Stop listening';
+        } else {
+            voiceBtn.classList.remove('listening');
+            icon.className = 'fas fa-microphone';
+            voiceBtn.title = 'Voice Input';
+        }
+    }
+}
+
+// ==================== Text-to-Speech ====================
+
+let speechSynthesis = window.speechSynthesis;
+let speechUtterance = null;
+
+function speakResponse(text) {
+    // Check if speech synthesis is supported
+    if (!speechSynthesis) {
+        console.log('Speech synthesis not supported');
+        return;
+    }
+
+    // Cancel any ongoing speech
+    speechSynthesis.cancel();
+
+    // Create utterance
+    speechUtterance = new SpeechSynthesisUtterance(text);
+    speechUtterance.lang = 'en-US';
+    speechUtterance.rate = 1;
+    speechUtterance.pitch = 1;
+    speechUtterance.volume = 1;
+
+    // Get available voices and prefer English voices
+    const voices = speechSynthesis.getVoices();
+    const englishVoice = voices.find(voice => voice.lang.includes('en'));
+    if (englishVoice) {
+        speechUtterance.voice = englishVoice;
+    }
+
+    // Speak the text
+    speechSynthesis.speak(speechUtterance);
+
+    // Update UI to show speaking state
+    const voiceBtn = document.getElementById('voiceBtn');
+    if (voiceBtn) {
+        voiceBtn.classList.add('speaking');
+    }
+
+    // Handle end of speech
+    speechUtterance.onend = function() {
+        if (voiceBtn) {
+            voiceBtn.classList.remove('speaking');
+        }
+    };
+
+    speechUtterance.onerror = function(event) {
+        console.error('Speech synthesis error:', event);
+        if (voiceBtn) {
+            voiceBtn.classList.remove('speaking');
+        }
+    };
+}
+
+function stopSpeaking() {
+    if (spepeechSynthesis) {
+        speechSynthesis.cancel();
+    }
+    const voiceBtn = document.getElementById('voiceBtn');
+    if (voiceBtn) {
+        voiceBtn.classList.remove('speaking');
+    }
+}
+
+// Load voices (needed for some browsers)
+if (speechSynthesis) {
+    speechSynthesis.onvoiceschanged = function() {
+        speechSynthesis.getVoices();
+    };
+}
+
+// Modify addMessage to optionally speak the response
+const originalAddMessage = addMessage;
+addMessage = function(text, sender) {
+    originalAddMessage(text, sender);
+    
+    // Auto-speak bot responses (user can disable this)
+    if (sender === 'bot' && text) {
+        // Check if user has enabled voice feedback (stored in localStorage)
+        const voiceEnabled = localStorage.getItem('chatbotVoiceFeedback') !== 'false';
+        if (voiceEnabled) {
+            speakResponse(text);
+        }
+    }
+};
+
+// Toggle voice feedback setting
+function toggleVoiceFeedback() {
+    const current = localStorage.getItem('chatbotVoiceFeedback');
+    const newValue = current === 'false' ? 'true' : 'false';
+    localStorage.setItem('chatbotVoiceFeedback', newValue);
+    showNotification('Voice feedback ' + (newValue === 'true' ? 'enabled' : 'disabled'), 'info');
+    return newValue === 'true';
 }
 
 // Close chatbot when clicking outside
@@ -190,20 +399,19 @@ document.querySelectorAll('.category-section').forEach(section => {
     observer.observe(section);
 });
 
-// Add a simple form validation example
-function validateForm(formId) {
+// Add form validation
+function validateFormInput(formId) {
     const form = document.getElementById(formId);
     if (form) {
         form.addEventListener('submit', function(e) {
             e.preventDefault();
-            // Add form validation logic here
-            console.log('Form submitted:', formId);
+            // Form validation logic would be added here
         });
     }
 }
 
-// Example: Validate a sample form
-validateForm('sampleForm');
+// Validate a sample form
+validateFormInput('sampleForm');
 
 // Add a function to show notifications
 function showNotification(message, type = 'info') {
@@ -224,9 +432,6 @@ function showNotification(message, type = 'info') {
         }
     }, 5000);
 }
-
-// Example usage of notification
-// showNotification('This is a sample notification!', 'success');
 
 // Add a function to copy text to clipboard
 function copyToClipboard(text) {
@@ -382,7 +587,6 @@ async function apiCall(url, options = {}) {
         
         return await response.json();
     } catch (error) {
-        console.error('API call failed:', error);
         throw error;
     }
 }

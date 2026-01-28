@@ -236,7 +236,6 @@ module.exports = async function handler(req, res) {
 
     if (!response.ok) {
       const errorData = await response.json().catch(() => ({}));
-      console.error('Gemini API error:', errorData);
       
       // Fallback response
       const fallbackResponse = 'I am having trouble connecting to the AI service. Let me help you manually - what category interests you?';
@@ -281,7 +280,6 @@ module.exports = async function handler(req, res) {
     });
 
   } catch (error) {
-    console.error('Chatbot error:', error);
     res.status(500).json({
       error: 'Service temporarily unavailable',
       reply: 'I am experiencing technical difficulties. Please try again in a moment, or browse our tools directly.'

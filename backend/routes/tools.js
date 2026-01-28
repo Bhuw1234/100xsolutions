@@ -154,7 +154,6 @@ router.get('/', (req, res) => {
       tools: filteredTools
     });
   } catch (error) {
-    console.error('Tools fetch error:', error);
     res.status(500).json({ 
       success: false, 
       error: 'Failed to fetch tools' 
@@ -180,7 +179,6 @@ router.get('/:id', (req, res) => {
       tool: tool
     });
   } catch (error) {
-    console.error('Tool fetch error:', error);
     res.status(500).json({ 
       success: false, 
       error: 'Failed to fetch tool' 
@@ -203,7 +201,6 @@ router.get('/category/:category', (req, res) => {
       tools: categoryTools
     });
   } catch (error) {
-    console.error('Category tools fetch error:', error);
     res.status(500).json({ 
       success: false, 
       error: 'Failed to fetch tools by category' 
@@ -233,15 +230,13 @@ router.post('/:id/feedback', (req, res) => {
       });
     }
     
-    // In production, save to database
-    console.log(`Feedback for ${tool.name}: Rating ${rating}, Comment: ${comment}`);
+    // In production, save feedback to database
     
     res.json({
       success: true,
       message: 'Feedback submitted successfully'
     });
   } catch (error) {
-    console.error('Feedback submission error:', error);
     res.status(500).json({ 
       success: false, 
       error: 'Failed to submit feedback' 
@@ -261,7 +256,6 @@ router.get('/popular', (req, res) => {
       tools: popularTools
     });
   } catch (error) {
-    console.error('Popular tools fetch error:', error);
     res.status(500).json({ 
       success: false, 
       error: 'Failed to fetch popular tools' 
@@ -281,7 +275,6 @@ router.get('/trending', (req, res) => {
       tools: trendingTools
     });
   } catch (error) {
-    console.error('Trending tools fetch error:', error);
     res.status(500).json({ 
       success: false, 
       error: 'Failed to fetch trending tools' 
